@@ -3,6 +3,7 @@ FARO Clinical Agent - Data Tools
 Handles PubMed and ClinicalTrials.gov API calls
 """
 
+import re
 import time
 
 import requests
@@ -202,11 +203,39 @@ def search_clinical_trials(
         return [{"error": str(e)}]
 
 
+ISRCTN_FETCH_LIMIT = 100  # most hits are closed or off-topic, so over-fetch
+
+# Words that qualify a condition without identifying it.
+ISRCTN_GENERIC_WORDS = frozenset({
+    "a", "an", "and", "the", "of", "in", "for", "with", "or", "to",
+    "adult", "adults", "child", "children", "childhood", "pediatric", "paediatric",
+    "classic", "disease", "disorder", "syndrome", "type",
+})
+
+
+def _isrctn_query_terms(query: str) -> set[str]:
+    """Words that identify the condition. Short names such as "CAH" are kept."""
+    words = set(re.findall(r"[a-z0-9]+", query.lower()))
+    specific = {w for w in words - ISRCTN_GENERIC_WORDS if len(w) > 1}
+    return specific or words
+
+
+def _isrctn_is_relevant(query: str, text: str) -> bool:
+    """True only if every identifying query word appears as a whole word."""
+    terms = _isrctn_query_terms(query)
+    return bool(terms) and terms <= set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def _isrctn_is_recruiting(status: str | None) -> bool:
+    """Exact match: a missing or unrecognized status counts as not recruiting."""
+    return (status or "").strip().lower() == "recruiting"
+
+
 def search_isrctn(query: str, max_results: int = 5) -> list[dict]:
-    """Search ISRCTN registry for UK and European clinical trials."""
+    """Search ISRCTN registry for recruiting UK and European clinical trials."""
     try:
         url = "https://www.isrctn.com/api/query/format/who"
-        params = {"q": query, "limit": max_results * 2}  # fetch extra for relevance filtering
+        params = {"q": query, "limit": ISRCTN_FETCH_LIMIT}
         resp = requests.get(url, params=params, timeout=15)
         data = xmltodict.parse(resp.content)
 
@@ -216,21 +245,25 @@ def search_isrctn(query: str, max_results: int = 5) -> list[dict]:
         if isinstance(trials_el, dict):
             trials_el = [trials_el]
 
-        # Relevance filter — all query terms must appear in title or condition
-        query_words = set(query.lower().split())
-
         results = []
         for trial in trials_el:
             main = trial.get("main") or {}
             title = main.get("public_title") or ""
             condition = main.get("hc_freetext") or ""
-            searchable = f"{title} {condition}".lower()
+            criteria = trial.get("criteria") or {}
+            # Exclusion criteria are never matched: a mention there means the opposite.
+            searchable = " ".join(
+                part for part in (
+                    title, condition, main.get("scientific_title"), main.get("acronym"),
+                    criteria.get("inclusion_criteria"),
+                ) if part
+            )
 
-            significant_words = [w for w in query_words if len(w) > 3]
-            if not significant_words or not any(word in searchable for word in significant_words):
+            if not _isrctn_is_recruiting(main.get("recruitment_status")):
+                continue
+            if not _isrctn_is_relevant(query, searchable):
                 continue
 
-            criteria = trial.get("criteria") or {}
             countries_el = trial.get("countries") or {}
             country_raw = countries_el.get("country2")
             if isinstance(country_raw, list):

@@ -6,21 +6,14 @@ Four specialized agents working in parallel where possible
 from crewai.tools import BaseTool
 from pydantic import BaseModel, Field
 from tools import search_pubmed, search_clinical_trials, search_isrctn
-import os
+from llm_config import HAIKU_MODEL, SONNET_MODEL, build_llm
 from dotenv import load_dotenv
-from crewai import Agent, LLM
+from crewai import Agent
 
 load_dotenv(override=True)
 
-haiku = LLM(
-    model="claude-haiku-4-5-20251001",
-    api_key=os.environ.get("ANTHROPIC_API_KEY"),
-)
-
-claude = LLM(
-    model="claude-sonnet-4-5",
-    api_key=os.environ.get("ANTHROPIC_API_KEY"),
-)
+haiku = build_llm(HAIKU_MODEL)
+claude = build_llm(SONNET_MODEL)
 
 
 def _tool_error(results: list[dict]) -> str | None:

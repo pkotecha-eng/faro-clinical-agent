@@ -1,4 +1,4 @@
-crewai
+crewai==1.14.2
 crewai-tools
 anthropic
 streamlit

@@ -24,7 +24,7 @@ FARO uses four specialized CrewAI agents working in sequence:
 
 ## Tech stack
 
-- Claude (claude-sonnet-4-5) via Anthropic API
+- Claude Sonnet 5.5 and Haiku 5.5 via Anthropic API (model IDs in `llm_config.py`)
 - CrewAI 1.14.2 — role-based multi-agent orchestration
 - PubMed API (NCBI E-utilities) — no key required
 - ClinicalTrials.gov API v2 — no key required

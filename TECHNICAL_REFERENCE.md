@@ -1,6 +1,6 @@
 # FARO Clinical Agent — Technical Reference
 
-> **Stack:** Python 3.12 · CrewAI · Claude (claude-sonnet-4-5 / claude-haiku-4-5) · Streamlit · Supabase · Fly.io
+> **Stack:** Python 3.12 · CrewAI · Claude (claude-sonnet-5-5 / claude-haiku-5-5) · Streamlit · Supabase · Fly.io
 
 ---
 
@@ -218,10 +218,12 @@ All agents are constructed by `create_agents()` using `crewai.Agent`. Two LLM ti
 
 | LLM handle | Model ID                     | Used by                                     |
 |------------|------------------------------|---------------------------------------------|
-| `haiku`    | `claude-haiku-4-5-20251001`  | Trial Scout, Literature Researcher (retrieval agents) |
-| `claude`   | `claude-sonnet-4-5`          | Eligibility Assessor, Synthesizer (reasoning agents)  |
+| `haiku`    | `claude-haiku-5-5`           | Trial Scout, Literature Researcher (retrieval agents) |
+| `claude`   | `claude-sonnet-5-5`          | Eligibility Assessor, Synthesizer (reasoning agents)  |
 
 Haiku is used for the two retrieval agents because their task is tool-call + formatting, not complex reasoning. Sonnet is reserved for the two agents that require multi-step clinical judgment.
+
+Model IDs and `max_tokens` (16000) are set in `llm_config.py`. `build_llm()` passes `anthropic/<model>` (CrewAI 1.14.2 routes bare names it doesn't recognize to OpenAI) and raises at startup unless the client is Anthropic's and its base URL is `https://api.anthropic.com`.
 
 All agents have `allow_delegation=False` (no inter-agent tool handoff).
 
@@ -582,15 +584,9 @@ GET efetch.fcgi?db=pubmed&id=<comma-sep PMIDs>&retmode=xml
 
 **Response format:** WHO-standard XML (parsed with `xmltodict`)
 
-**Relevance filter:** After the API response is parsed, a post-filter is applied to remove off-topic results:
+**Status filter:** only trials whose `recruitment_status` is exactly `Recruiting` (case-insensitive) are kept. A missing or unrecognized status is dropped.
 
-```python
-significant_words = [w for w in query_words if len(w) > 3]
-if not any(word in searchable for word in significant_words):
-    continue   # skip this trial
-```
-
-`searchable` = `f"{public_title} {hc_freetext}".lower()`. The filter requires at least one significant query word (>3 chars) to appear in the trial title or condition text.
+**Relevance filter:** every identifying query word must appear as a whole word. Short names (`CAH`, `HIV`) are kept; generic qualifiers (`pediatric`, `syndrome`, `classic`, …) are ignored. The words are matched against `public_title`, `hc_freetext`, `scientific_title`, `acronym` and `inclusion_criteria`. Exclusion criteria are never matched. See `KNOWN_ISSUES.md` for recall gaps.
 
 **XML structure accessed:**
 
@@ -626,7 +622,7 @@ else:
 
 Budget rationale: exclusion criteria truncation is more dangerous than inclusion truncation (missing an exclusion criterion causes a false Likely Eligible rating), so exclusion gets a larger budget (800 vs 600 chars).
 
-**Over-fetch:** The ISRCTN API is called with `limit = max_results * 2` to ensure enough results survive the relevance filter.
+**Over-fetch:** The ISRCTN API is called with `limit = 100` (`ISRCTN_FETCH_LIMIT`) because most hits are closed or off-topic. Broad queries have more hits than this, so some recruiting trials are not seen.
 
 ---
 
@@ -748,24 +744,11 @@ Report is rendered OUTSIDE the "if submitted:" block
 
 ### `_build_patient_profile`
 
-Assembles the `patient_profile` string from optional fields. Applies pediatric detection to the age field:
+Assembles the `patient_profile` string from optional fields. Adds `(pediatric patient)` when `age.is_pediatric(age)` is true. `age.parse_age_years` reads years, months, weeks and days, sums mixed units (`"8 years 6 months"`), and treats a bare number as years. Text it can't read gets no label.
 
-```python
-parts = []
-if age:
-    age_clean = ''.join(filter(str.isdigit, age.strip()))
-    parts.append(
-        f"Age: {age} (pediatric patient)"
-        if age_clean and int(age_clean) < 18
-        else f"Age: {age}"
-    )
-if location:         parts.append(f"Location: {location}")
-if treatments_tried: parts.append(f"Treatments tried: {treatments_tried}")
-if other_info:       parts.append(f"Additional information: {other_info}")
-return ". ".join(parts) or "No additional profile information provided."
-```
+### Consent
 
-`filter(str.isdigit, ...)` extracts numeric chars before the `< 18` check, so inputs like `"12"`, `"12 years old"`, and `"12yo"` all work correctly without raising a `ValueError`.
+The form shows what is saved and where it is sent, with an unticked consent checkbox. Without it, nothing is logged and the pipeline does not run. Every submission first clears the previous report.
 
 ---
 
@@ -813,7 +796,7 @@ Retrieves past sessions for the same condition where `report_generated = True`. 
 
 ### Error handling
 
-All Supabase functions catch `Exception`, print to stdout, and return empty defaults. Supabase failures never surface to the user — they degrade silently.
+All Supabase functions catch `Exception`, log at ERROR level (error code and message only, never row contents) and return a default. Writes use `returning="minimal"` because row-level security allows anonymous insert but not select. Failures still do not surface to the user.
 
 ---
 
@@ -968,7 +951,7 @@ No stack trace is shown to the user.
 
 ### Database layer (`db.py`)
 
-All Supabase operations catch `Exception`, print to stdout, and return empty defaults. Never propagates to the UI.
+All Supabase operations catch `Exception`, log at ERROR level and return a default. Never propagates to the UI.
 
 ---
 

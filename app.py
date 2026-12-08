@@ -4,6 +4,7 @@ Patient-facing Streamlit web app
 """
 
 import streamlit as st
+from age import is_pediatric
 from crew import run_faro
 from datetime import date
 import uuid
@@ -11,6 +12,14 @@ from db import log_session, update_session_report_generated, update_session_down
 
 if 'session_id' not in st.session_state:
     st.session_state.session_id = str(uuid.uuid4())
+
+
+CONSENT_NOTICE = (
+    "🔒 **Your information:** FARO saves what you enter here (condition, age, location, "
+    "treatments and other medical details) to our database, and sends it to an AI provider "
+    "(Anthropic) to write your report. Please do not include names or other details that identify you."
+)
+CONSENT_LABEL = "I agree to my information being saved and processed as described above."
 
 
 def log_run(condition, patient_profile, patient_type, session_id):
@@ -91,20 +100,22 @@ def _render_input_form():
                 key="patient_type"
             )
 
+        st.caption(CONSENT_NOTICE)
+        consent = st.checkbox(CONSENT_LABEL, key="consent")
+
         submitted = st.form_submit_button(
             "🔦 Generate My Report",
             use_container_width=True,
             type="primary",
         )
 
-    return submitted, condition, age, location, treatments_tried, other_info
+    return submitted, consent, condition, age, location, treatments_tried, other_info
 
 
 def _build_patient_profile(age, location, treatments_tried, other_info):
     parts = []
     if age:
-        age_clean = ''.join(filter(str.isdigit, age.strip()))
-        parts.append(f"Age: {age} (pediatric patient)" if age_clean and int(age_clean) < 18 else f"Age: {age}")
+        parts.append(f"Age: {age} (pediatric patient)" if is_pediatric(age) else f"Age: {age}")
     if location:
         parts.append(f"Location: {location}")
     if treatments_tried:
@@ -116,11 +127,17 @@ def _build_patient_profile(age, location, treatments_tried, other_info):
 
 _render_sidebar()
 
-submitted, condition, age, location, treatments_tried, other_info = _render_input_form()
+submitted, consent, condition, age, location, treatments_tried, other_info = _render_input_form()
 
 if submitted:
+    # A new request replaces the old report, so a failed run can't leave it on screen.
+    st.session_state.pop("report_result", None)
+    st.session_state.pop("report_condition", None)
+
     if not condition:
         st.error("Please enter a medical condition to search for.")
+    elif not consent:
+        st.error("Please tick the consent box to generate a report. Nothing has been saved.")
     else:
         patient_profile = _build_patient_profile(age, location, treatments_tried, other_info)
         log_run(condition, patient_profile, st.session_state.patient_type, st.session_state.session_id)
