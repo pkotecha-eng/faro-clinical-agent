@@ -50,8 +50,10 @@ GRANT SELECT, UPDATE ON public.faro_sessions TO service_role;
 - An update that matches no row is not detected.
 - Delete the test rows with condition "CONNECTIVITY TEST - delete me".
 
-## Unpinned dependencies
+## Partly pinned dependencies
 
-Only `crewai` is pinned. On 2026-12-08 a clean install resolved `anthropic` 2.18.0 and
-`streamlit` 1.68.0 (local venv: 0.96.0 and 1.56.0). The clean install passed the tests
-and one live pipeline run, but a later build can pick up different versions.
+`crewai` (1.14.2) and `anthropic` (2.18.0) are pinned. `crewai-tools`, `streamlit`,
+`supabase` and the rest are not, so a later build can pick up different versions.
+A clean install on 2026-12-08 resolved `streamlit` 1.68.0 (local venv then: 1.56.0).
+With both pins, that clean install passed the tests; the same versions had completed
+one live pipeline run.

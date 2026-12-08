@@ -1,6 +1,6 @@
 crewai==1.14.2
 crewai-tools
-anthropic
+anthropic==2.18.0
 streamlit
 requests
 xmltodict
