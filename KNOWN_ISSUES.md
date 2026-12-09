@@ -32,23 +32,29 @@ Observed 2026-12-08 in live runs of `tc_003` and `tc_005`. Both passed the eval.
 - **False "no New York site".** NCT07159841 lists a New York site among 53, but
   `search_clinical_trials` passes on only the first 3 locations, so the `tc_003` report
   said none was listed.
-- **Next step.** Fetch more results and filter by age in code; keep sites matching the
-  patient's location, and mark any shortened list as incomplete.
 
-## Supabase updates are still rejected (needs SQL, not code)
+### Fix for the missed trial and the site list (not yet implemented)
 
-Session inserts succeed (verified 2026-12-08). Updates for `report_generated`,
-`report_downloaded` and `feedback` fail with `42501 permission denied`. Run in the
-Supabase SQL editor, then add it to `migrations/`:
+1. **Search in code**, using the entered condition, and fetch up to 100 results.
+2. **Filter by age in code**, before any model sees the trials.
+3. **Keep every age-eligible trial**, up to a stated limit, and say in the report if any
+   were left out.
+4. **Keep the patient's state** when shortening a trial's site list, and mark the list as
+   incomplete.
 
-```sql
-GRANT SELECT, UPDATE ON public.faro_sessions TO service_role;
-```
+Tests, using saved registry responses: a 6-year-old gets NCT07159841 and a 10-month-old
+gets NCT07536269.
 
-- Do not add an anonymous select policy: it would expose patients' medical details.
-- The feedback buttons still say "Thank you" when the write fails.
+## Resolved: Supabase updates were rejected
+
+The `GRANT` in `migrations/002_service_role_grants.sql` was applied, and a production run
+on 2026-12-08 logged a row with `report_generated = true`.
+
+Still open:
+
+- The feedback buttons say "Thank you" even when the write fails.
 - An update that matches no row is not detected.
-- Delete the test rows with condition "CONNECTIVITY TEST - delete me".
+- Delete any test rows with condition "CONNECTIVITY TEST - delete me".
 
 ## Partly pinned dependencies
 
